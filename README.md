@@ -132,7 +132,7 @@ the same way a fabric with no price is.
   logos at $45 each — $360 charged **once** for the line, like a setup fee,
   however many jackets are made. Its card lists the parts, each with a
   count, a price each and an "once" tick — rename or reprice any, add one
-  ("+ Add a part") or remove one — and a **Client price** box, $3,000 by
+  ("+ Add a part") or remove one — and a **Client price** box, $4,000 by
   default, that sets the line's selling price: the cost sheet, the customer
   invoice and the retail report use it in place of the job's 2.5× multiple
   (blank it and the multiple is back). The once-only parts sit with the

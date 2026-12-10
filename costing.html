@@ -778,7 +778,7 @@ const STYLES = [
   { name:"Custom Varsity Jacket", group:"", fabric:"", yield:0,
     rib:"", ribYield:0, draw:0, elastic:0,
     sew:0, cut:0, trims:0,
-    custom:true, clientPrice:3000,
+    custom:true, clientPrice:4000,
     /* a part is per unit unless `once` — then it is charged once for the
        line, like a setup fee, however many are made */
     parts:[
@@ -788,7 +788,7 @@ const STYLES = [
       { label:"Lining",            amount:100, qty:1 },
       { label:"Digitizing (logo)", amount:45,  qty:8, once:true }
     ],
-    note:"A custom one-off, costed from its quoted parts \u2014 sewing $300, embroidery $350, leather $600, lining $100: $1,350 a jacket \u2014 plus digitizing the 8 logos at $45 each, $360 charged once for the line rather than per jacket. The client price, $3,000, is set on the line as its selling price. The job's FSF markup is applied to the per-unit parts as to any garment; set the line's markup to 0 if the quote already carries FSF's cut. Pattern is on and grading off, since a one-off has one size. No wash, grinding, packaging or damage allowance" }
+    note:"A custom one-off, costed from its quoted parts \u2014 sewing $300, embroidery $350, leather $600, lining $100: $1,350 a jacket \u2014 plus digitizing the 8 logos at $45 each, $360 charged once for the line rather than per jacket. The client price, $4,000, is set on the line as its selling price. The job's FSF markup is applied to the per-unit parts as to any garment; set the line's markup to 0 if the quote already carries FSF's cut. Pattern is on and grading off, since a one-off has one size. No wash, grinding, packaging or damage allowance" }
 ];
 
 /* When a style's quoted default changes, a saved line still carrying the old
@@ -819,7 +819,9 @@ const STYLE_DEFAULT_CHANGES = [
   { v:13, style:"Canvas Hangtag", field:"chains", from:0,     to:1 },
   { v:13, style:"Canvas Hangtag", field:"pins",   from:0,     to:1 },
   /* the tag is not washed after all */
-  { v:14, style:"Canvas Hangtag", field:"wash",   from:WASH_BY_WEIGHT, to:"" }
+  { v:14, style:"Canvas Hangtag", field:"wash",   from:WASH_BY_WEIGHT, to:"" },
+  /* the jacket's client price was raised */
+  { v:16, style:"Custom Varsity Jacket", field:"retail", from:3000, to:4000 }
 ];
 
 const DEFAULTS = {
@@ -879,7 +881,7 @@ function freshState(){
     washByLb: DEFAULT_WASH_BY_LB,
     washes:  DEFAULT_WASHES.map(w => ({...w})),
     g:       {...DEFAULTS},
-    v:       15,         /* bump to re-apply the rate defaults above */
+    v:       16,         /* bump to re-apply the rate defaults above */
     lines:   [],
     inv:     freshInvoice()
   };
@@ -2513,7 +2515,7 @@ function load(){
         }
       });
     }
-    S.v = 15;
+    S.v = 16;
     if(p.inv){
       S.inv = Object.assign(freshInvoice(), p.inv);
       const was = num(p.inv.v);
