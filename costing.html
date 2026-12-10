@@ -761,7 +761,20 @@ const STYLES = [
     rib:"", ribYield:0, draw:0, elastic:0,
     sew:0, cut:0, trims:0,
     sourced:true, unitCost:9.70, supplierCost:5.70, freight:600, freightPer:300,
-    note:"Finished hats from the maker overseas (China), supplied through FSF: FSF charges $9.70 a hat on a $5.70 supplier cost, and the shipment's freight is spread per unit \u2014 about $600 for 300 hats, so $2.00 each and $11.70 landed. FSF's margin is already in the $9.70, so the job's FSF markup is not added again, and the transportation & ancillary charge leaves it alone (its freight is already in). Decoration is per project \u2014 add it under Embellishments" }
+    note:"Finished hats from the maker overseas (China), supplied through FSF: FSF charges $9.70 a hat on a $5.70 supplier cost, and the shipment's freight is spread per unit \u2014 about $600 for 300 hats, so $2.00 each and $11.70 landed. FSF's margin is already in the $9.70, so the job's FSF markup is not added again, and the transportation & ancillary charge leaves it alone (its freight is already in). Decoration is per project \u2014 add it under Embellishments" },
+  /* A custom one-off, costed from its quoted parts rather than yields and
+     labor rates; the client price is set on the line as its selling price. */
+  { name:"Custom Varsity Jacket", group:"", fabric:"", yield:0,
+    rib:"", ribYield:0, draw:0, elastic:0,
+    sew:0, cut:0, trims:0,
+    custom:true, clientPrice:3000,
+    parts:[
+      { label:"Sewing",     amount:300 },
+      { label:"Embroidery", amount:350 },
+      { label:"Leather",    amount:500 },
+      { label:"Lining",     amount:100 }
+    ],
+    note:"A custom one-off, costed from its quoted parts \u2014 sewing $300, embroidery $350, leather $500, lining $100: $1,250 a jacket \u2014 with the client price, $3,000, set on the line as its selling price. The job's FSF markup is applied to the parts as to any garment; set the line's markup to 0 if the quote already carries FSF's cut. Pattern is on and grading off, since a one-off has one size. No wash, grinding, packaging or damage allowance" }
 ];
 
 /* When a style's quoted default changes, a saved line still carrying the old
@@ -861,11 +874,11 @@ function makeLine(styleName){
   return {
     id: "L" + (uid++),
     style: st.name,
-    qty: 50,
+    qty: st.custom ? 1 : 50,
     group: st.group,                 /* wash group — editable, blank for track pieces */
     wash: st.defaultWash || "",      /* "" = no wash */
     pattern: !st.sourced,            /* a finished good bought in needs neither */
-    grading: !st.sourced,
+    grading: !(st.sourced || st.custom),   /* a one-off has one size */
     fabric: st.fabric,
     yield: st.yield,
     rib: st.rib,
@@ -874,11 +887,11 @@ function makeLine(styleName){
     elastic: st.elastic,
     sew: st.sew,
     cut: st.cut,
-    grindOn: !(st.grommets || st.sourced),   /* grinding is a garment step */
+    grindOn: !(st.grommets || st.sourced || st.custom),   /* grinding is a garment step */
     grind: DEFAULTS.grinding,
     trims: st.trims,
-    washOn: !st.sourced,
-    pkgOn: !(st.grommets || st.sourced),     /* so is bag-and-tag packaging */
+    washOn: !(st.sourced || st.custom),
+    pkgOn: !(st.grommets || st.sourced || st.custom),     /* so is bag-and-tag packaging */
     pkg: DEFAULTS.packaging,
     finOn: !!st.finOn,                /* a style can quote its own finishing step (the hangtag's pressing) */
     fin: st.fin !== undefined ? st.fin : DEFAULTS.finishing,
@@ -886,13 +899,16 @@ function makeLine(styleName){
     chains: st.chains || 0,
     pins: st.pins || 0,
     lb: st.lb || 0,                  /* weight per unit, for a wash priced by the pound */
-    retail: null,                    /* null = use the calculated selling price */
+    retail: st.clientPrice !== undefined ? st.clientPrice : null,   /* null = use the calculated selling price */
     markup: null,                    /* null = the job's FSF markup; a % overrides it for this line */
     fabricFree: false,               /* fabric already on hand: yield still counted, cost not charged */
     photo: "",                       /* downscaled data URI */
     emb: [],
     /* a finished good bought in: priced per unit, plus a share of the
        freight on the shipment it came in */
+    /* a custom one-off: a list of quoted parts, added up per unit */
+    custom: !!st.custom,
+    parts: (st.parts || []).map(p => ({ ...p })),
     sourced: !!st.sourced,
     unitCost: st.unitCost || 0,          /* FSF's price per unit */
     supplierCost: st.supplierCost || 0,  /* what FSF pays for it — reference only */
@@ -992,7 +1008,7 @@ function cost(L){
      and paid for on top of it, so every cost here runs on the made count,
      and the retail report sells only the entered one. */
   const sellQty = Math.max(0, Math.round(num(L.qty)));
-  const damage  = sellQty > 0 ? Math.max(0, Math.round(num(S.g.damage))) : 0;
+  const damage  = sellQty > 0 && !L.custom ? Math.max(0, Math.round(num(S.g.damage))) : 0;   /* no extras on a one-off */
   const r = { style:L.style, qty:sellQty + damage, sellQty, damage, rows:[], flags:[], issues:[], styleNote:st.note || "" };
 
   let total = 0;
@@ -1002,7 +1018,20 @@ function cost(L){
     if(!o.off && !o.missing && Number.isFinite(amount)) total += amount;
   };
 
-  if(L.sourced){
+  if(L.custom){
+    /* A custom one-off: its quoted parts, added up. */
+    const parts = L.parts || [];
+    r.custom = true;
+    r.rows.push({ group:"Custom build — quoted parts" });
+    parts.forEach(p => add(p.label || "Part", num(p.amount)));
+    if(!parts.length || parts.every(p => num(p.amount) === 0)){
+      r.issues.push(L.style + ": no costed parts — add what the build is quoted at.");
+      r.flags.push({ cls:"bad", t:"Parts needed" });
+    } else if(parts.some(p => num(p.amount) === 0)){
+      r.issues.push(L.style + ": " + parts.filter(p => num(p.amount) === 0).map(p => p.label || "a part").join(", ") + " — no price yet.");
+      r.flags.push({ cls:"warn", t:"Part not priced" });
+    }
+  } else if(L.sourced){
     /* A finished good FSF supplies: their price per unit plus the shipment's
        freight broken down per unit. None of the production steps apply. */
     const unitCost = num(L.unitCost);
@@ -1160,7 +1189,9 @@ function cost(L){
   r.markup    = r.unit * r.markupPct;
   r.unitFsf   = r.unit + r.markup;
   r.multiple  = num(S.g.multiple);
-  r.sell      = r.unitFsf * r.multiple;
+  /* a price set by hand on the line is the selling price; else the multiple */
+  r.sellOwn   = L.retail !== null && L.retail !== undefined && L.retail !== "";
+  r.sell      = r.sellOwn ? num(L.retail) : r.unitFsf * r.multiple;
 
   r.lineCost  = r.unit    * r.qty;
   r.lineFsf   = r.unitFsf * r.qty;
@@ -1358,6 +1389,93 @@ function embPanel(L){
    FSF's price, the supplier's cost for reference, the shipment's freight and
    how many units that freight covers. The job's damage allowance still
    applies — extras bought are extras paid for. */
+/* A custom one-off: its quoted parts are the whole cost, and the client
+   price set on the line is its selling price. */
+function customCard(L, i){
+  const st = STYLES.find(s => s.name === L.style) || {};
+  const parts = L.parts || [];
+  return `
+    <article class="line" data-line="${L.id}">
+      <div class="line__head">
+        <span class="line__idx">${String(i+1).padStart(2,"0")}</span>
+        <label class="photo" title="${L.photo ? "Replace the photo" : "Add a photo"}">
+          <input type="file" accept="image/*" data-photo hidden>
+          ${L.photo ? `<img src="${L.photo}" alt="${esc(L.style)}">` : `<span>+ Photo</span>`}
+        </label>
+        <div class="line__main">
+          <div class="grid cols-3">
+            <label><span class="flabel">Style</span>
+              <select data-f="style" title="${esc(st.note || "")}">${STYLES.map(s =>
+                `<option value="${esc(s.name)}"${s.name === L.style ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+            <label><span class="flabel">Client price ($/unit) — blank uses the multiple</span>
+              <input type="number" step="50" min="0" data-f="retail" value="${L.retail === null || L.retail === undefined ? "" : L.retail}"
+                     placeholder="calculated" class="${L.retail === null || L.retail === undefined ? "" : "edited"}"></label>
+            <label><span class="flabel">Quantity (units)</span>
+              <input type="number" step="1" min="0" data-f="qty" value="${L.qty}"></label>
+          </div>
+          <div class="flags" data-flags></div>
+          ${st.note ? `<p class="sec-note" style="margin-top:9px;font-size:12.5px">${esc(st.note)}</p>` : ""}
+        </div>
+        <div class="line__tot">
+          <div class="t num" data-unit>—</div>
+          <div class="l">Cost per unit</div>
+          <div class="l" style="margin-top:7px" data-ext>&nbsp;</div>
+        </div>
+      </div>
+
+      <div class="line__opts">
+        <div class="grid cols-4" style="gap:4px 16px">
+          <label class="check"><input type="checkbox" data-f="pattern" ${L.pattern ? "checked" : ""}>
+            <span>Pattern needed<em>${money(num(S.g.feePattern),0)} once per style</em></span></label>
+          <label class="check"><input type="checkbox" data-f="grading" ${L.grading ? "checked" : ""}>
+            <span>Grading needed<em>${money(num(S.g.feeGrading),0)} once per style</em></span></label>
+        </div>
+
+        <details class="panel" style="background:var(--ink)" open>
+          <summary><span>Quoted parts — <span data-partsum>${money(parts.reduce((a,p) => a + num(p.amount), 0))}</span> per unit</span><span class="chev">›</span></summary>
+          <div class="panel__body">
+            ${parts.map((p,j) => `
+              <div class="grid cols-3" style="align-items:end;gap:10px;margin-bottom:10px">
+                <label style="grid-column:span 2"><span class="flabel">Part</span>
+                  <input type="text" data-part="${j}" data-k="label" value="${esc(p.label || "")}" placeholder="e.g. Sewing"></label>
+                <div class="btnrow">
+                  <label style="flex:1"><span class="flabel">$ per unit</span>
+                    <input type="number" step="5" min="0" data-part="${j}" data-k="amount" value="${p.amount}"
+                           class="${num(p.amount) === 0 ? "missing" : ""}" placeholder="quoted at"></label>
+                  <button class="btn btn--x" data-delpart="${j}" aria-label="Remove part">Remove</button>
+                </div>
+              </div>`).join("")}
+            <div class="btnrow" style="margin-top:4px">
+              <button class="btn btn--ghost" data-addpart>+ Add a part</button>
+            </div>
+          </div>
+        </details>
+
+        ${embPanel(L)}
+
+        <details class="panel" style="background:var(--ink)">
+          <summary><span>Markup for this line</span><span class="chev">›</span></summary>
+          <div class="panel__body">
+            <div class="grid cols-2">
+              <label><span class="flabel">FSF markup (%) — blank uses the job's ${num(S.g.markup)}%</span>
+                <input type="number" step="0.5" min="0" data-f="markup" value="${L.markup === null || L.markup === undefined ? "" : L.markup}"
+                       placeholder="${num(S.g.markup)}"></label>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="line__foot">
+        <span class="mono" style="font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)" data-sell></span>
+        <div class="btnrow">
+          ${L.photo ? `<button class="btn btn--x" data-delphoto>Remove photo</button>` : ""}
+          <button class="btn" data-dupline>Duplicate</button>
+          <button class="btn" data-delline>Remove</button>
+        </div>
+      </div>
+    </article>`;
+}
+
 function sourcedCard(L, i){
   const st = STYLES.find(s => s.name === L.style) || {};
   return `
@@ -1443,6 +1561,7 @@ function renderLines(){
   $("#demoNote").hidden = !(S.demo && S.lines.length);
 
   host.innerHTML = S.lines.map((L,i) => {
+    if(L.custom) return customCard(L, i);
     if(L.sourced) return sourcedCard(L, i);
     const st = STYLES.find(s => s.name === L.style) || {};
     const byWt = num(L.lb) > 0
@@ -1596,6 +1715,8 @@ function paintLineBadges(results){
     el.querySelector("[data-sell]").textContent =
       (r.sourced ? "Landed" + (r.markupOwn ? " incl. markup" : "") : "Incl. markup") +
       " " + money(r.unitFsf) + " / unit · selling " + money(r.sell) + " · line " + money(r.lineFsf);
+    const ps = el.querySelector("[data-partsum]");
+    if(ps) ps.textContent = money(r.unit);
     const fr = el.querySelector("[data-freight]");
     if(fr) fr.textContent = money(r.freightUnit || 0) + " per unit";
     const fm = el.querySelector("[data-fsfmargin]");
@@ -1643,8 +1764,9 @@ function renderSheet(results, fees){
       <div class="build__head">
         <span class="build__name">${String(i+1).padStart(2,"0")} · ${esc(r.style)}</span>
         <span class="build__meta">
-          ${r.sourced ? "finished, supplied by FSF · freight in"
-                      : (washLabel(L) ? esc(washLabel(L)) : "No wash") + " · " + (L && L.grindOn ? "grinding" : "no grinding")}
+          ${r.custom ? "custom build"
+            : r.sourced ? "finished, supplied by FSF · freight in"
+                        : (washLabel(L) ? esc(washLabel(L)) : "No wash") + " · " + (L && L.grindOn ? "grinding" : "no grinding")}
           · ${r.damage ? qtyFmt(r.sellQty) + " + " + r.damage + " for damage = " : ""}${qtyFmt(r.qty)} unit${r.qty === 1 ? "" : "s"}
         </span>
       </div>
@@ -1655,12 +1777,12 @@ function renderSheet(results, fees){
           <tr class="grp"><td colspan="2">Pricing</td></tr>
           <tr><td class="dim">${r.sourced ? "Markup on top" : "FSF markup"} (${(r.markupPct*100).toFixed(1).replace(/\.0$/,"")}%)</td><td class="v dim">${money(r.markup)}</td></tr>
           <tr class="sum"><td>${r.sourced ? "Landed cost incl. markup" : "Total cost incl. FSF markup"}</td><td class="v">${money(r.unitFsf)}</td></tr>
-          <tr><td class="dim">Selling price multiple</td><td class="v dim">${r.multiple}×</td></tr>
+          <tr><td class="dim">Selling price ${r.sellOwn ? "set on the line" : "multiple"}</td><td class="v dim">${r.sellOwn ? "by hand" : r.multiple + "×"}</td></tr>
           <tr class="sum"><td>Selling price per unit</td><td class="v">${money(r.sell)}</td></tr>
           <tr class="grp"><td colspan="2">Line totals — ${qtyFmt(r.qty)} units</td></tr>
           <tr><td class="dim">${r.sourced ? "Landed cost" : "Production cost"}</td><td class="v dim">${money(r.lineCost)}</td></tr>
           <tr class="sum big"><td>Payable to FSF${r.sourced ? " (landed)" : " (incl. markup)"}</td><td class="v">${money(r.lineFsf)}</td></tr>
-          <tr><td class="dim">Retail value at ${r.multiple}×</td><td class="v dim">${money(r.lineSell)}</td></tr>
+          <tr><td class="dim">Retail value${r.sellOwn ? " at the set price" : " at " + r.multiple + "×"}</td><td class="v dim">${money(r.lineSell)}</td></tr>
         </tbody>
       </table>
     </div>`;
@@ -1700,7 +1822,7 @@ function renderSheet(results, fees){
             <tr class="sum"><td>Payable to FSF</td><td class="v">${money(T.payable)}</td></tr>
             ${T.ancPct && (T.madeUnits || fees.grand) ? `<tr><td class="dim">Transportation &amp; ancillary (${T.ancPct}%) — on the made goods and fees</td><td class="v dim">${money(T.ancillary)}</td></tr>` : ""}
             <tr class="big"><td>Total order cost</td><td class="v">${money(T.grand)}</td></tr>
-            <tr><td class="dim">Retail value at ${num(S.g.multiple)}×</td><td class="v dim">${money(T.sell)}</td></tr>
+            <tr><td class="dim">Retail value${results.some(r => r.sellOwn) ? "" : " at " + num(S.g.multiple) + "×"}</td><td class="v dim">${money(T.sell)}</td></tr>
             <tr><td class="dim">Gross margin if everything sells at full price</td><td class="v dim">${T.margin.toFixed(1)}%</td></tr>
           </tbody>
         </table>
@@ -1730,7 +1852,7 @@ function csv(results, fees){
             "Selling price/unit","Line production cost","Line payable to FSF","Line retail value","Status"]);
   results.forEach((r,i) => {
     const L = S.lines.find(x => x.id === r.id);
-    out.push([i+1, r.style, r.sourced ? "Finished, via FSF" : (washLabel(L) || "No wash"), !r.sourced && L && L.grindOn ? "Yes" : "No", r.qty, r.damage,
+    out.push([i+1, r.style, r.custom ? "Custom build" : r.sourced ? "Finished, via FSF" : (washLabel(L) || "No wash"), !r.sourced && L && L.grindOn ? "Yes" : "No", r.qty, r.damage,
               r.unit.toFixed(4), r.markup.toFixed(4), r.unitFsf.toFixed(4), r.sell.toFixed(4),
               r.lineCost.toFixed(2), r.lineFsf.toFixed(2), r.lineSell.toFixed(2),
               r.flags.map(f => f.t).join("; ")]);
@@ -1777,7 +1899,7 @@ function summaryText(results, fees){
   const T = rollup(results, fees);
   const lines = results.map((r,i) => {
     const L = S.lines.find(x => x.id === r.id);
-    const what = r.sourced ? "finished, via FSF, freight in"
+    const what = r.custom ? "custom build" : r.sourced ? "finished, via FSF, freight in"
                : (washLabel(L) || "no wash") + (L && L.grindOn ? " + grinding" : "");
     return `${i+1}. ${r.style} — ${what}` +
            ` — ${qtyFmt(r.qty)} units${r.damage ? " (incl. " + r.damage + " for damage)" : ""} @ ${money(r.unitFsf)} = ${money(r.lineFsf)}`;
@@ -1863,6 +1985,7 @@ function invoiceModel(){
   const items = results.filter(r => r.qty > 0).map(r => {
     const L = S.lines.find(x => x.id === r.id) || {};
     const bits = [];
+    if(r.custom) bits.push(...(L.parts || []).map(p => (p.label || "").toLowerCase()).filter(Boolean));
     if(r.sourced) bits.push(client ? "finished goods" : "finished goods — " + money(num(L.unitCost)) + " + freight " + money(r.freightUnit || 0) + " per unit");
     if(washLabel(L)) bits.push(washLabel(L));
     if(!r.sourced && L.grindOn) bits.push("distress grinding");
@@ -2094,6 +2217,7 @@ function retailModel(){
 
     /* a customer-facing line: what the piece is, not how it was costed */
     const bits = [];
+    if(r.custom) bits.push("custom one-off");
     if(washLabel(L)) bits.push(washLabel(L));
     if(!r.sourced && L.grindOn) bits.push("distress grinding");
     (L.emb || []).forEach(e => bits.push(e.type.toLowerCase() + (e.note ? " (" + e.note + ")" : "")));
@@ -2351,6 +2475,7 @@ function load(){
            edit. */
         if(num(merged.yield) === 0 && styleYield > 0) merged.yield = styleYield;
         merged.emb = Array.isArray(L.emb) ? L.emb.map(e => Object.assign(makeEmb(), e)) : [];
+        merged.parts = Array.isArray(L.parts) ? L.parts.map(p => ({ label:String(p.label ?? ""), amount:num(p.amount) })) : base.parts;
         merged.id = "L" + (uid++);
         return merged;
       });
@@ -2661,6 +2786,15 @@ $("#lines").addEventListener("input", e => {
   const t = e.target, L = lineOf(t);
   if(!L) return;
 
+  if(t.dataset.part !== undefined){
+    const p = (L.parts || [])[+t.dataset.part];
+    if(!p) return;
+    if(t.dataset.k === "label") p.label = t.value;
+    else { p.amount = num(t.value); t.classList.toggle("missing", num(t.value) === 0); }
+    refresh();
+    return;
+  }
+
   if(t.dataset.emb !== undefined){
     const em = L.emb[+t.dataset.emb];
     if(!em) return;
@@ -2765,6 +2899,20 @@ $("#lines").addEventListener("click", e => {
   const L = lineOf(e.target);
   if(!L) return;
 
+  if(e.target.closest("[data-addpart]")){
+    L.parts = L.parts || [];
+    L.parts.push({ label:"", amount:0 });
+    renderLines(); refresh();
+    const inp = document.querySelector(`[data-line="${L.id}"] [data-part="${L.parts.length - 1}"][data-k="label"]`);
+    if(inp) inp.focus();
+    return;
+  }
+  const dp = e.target.closest("[data-delpart]");
+  if(dp){
+    L.parts.splice(+dp.dataset.delpart, 1);
+    renderLines(); refresh();
+    return;
+  }
   if(e.target.closest("[data-addemb]")){
     L.emb.push(makeEmb());
     renderLines(); refresh();

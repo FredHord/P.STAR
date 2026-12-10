@@ -126,6 +126,22 @@ the same way a fabric with no price is.
   still adds its extra units — extras bought are extras paid for. Quick add
   knows it as "hats". A sheet saved under its first name, "Hat (finished,
   overseas)", is renamed on load.
+- The **Custom Varsity Jacket** is a custom one-off, costed from its quoted
+  parts rather than yields and labor rates: sewing $300, embroidery $350,
+  leather $500 and lining $100, so $1,250 a jacket. Its card lists the parts
+  — rename or reprice any, add one ("+ Add a part") or remove one — and a
+  **Client price** box, $3,000 by default, that sets the line's selling
+  price: the cost sheet, the customer invoice and the retail report use it in
+  place of the job's 2.5× multiple (blank it and the multiple is back). The
+  job's FSF markup is applied to the parts as to any garment, so at 20% the
+  jacket is $1,500 payable to FSF; set the line's markup to 0 if the quote
+  already carries FSF's cut. Pattern is on and grading off, since a one-off
+  has one size; quantity defaults to 1, with no wash, grinding, packaging or
+  damage allowance, and embellishments available on top. The FSF invoice
+  bills it at the marked-up parts and names them, the customer invoice at the
+  client price. The same box exists on every garment card as "Suggested retail",
+  and a price set there now drives that line's selling price too. Quick add
+  knows it as "varsity" ("jacket" is still the Track Jacket).
 - **Distress grinding is charged on every style** at one rate, set in the
   Rates panel ($2.50/unit). Fred quoted that for hoodies and bottoms; the
   same rate is carried across tees, tank and track pieces — confirm it with
