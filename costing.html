@@ -133,6 +133,8 @@
   .line__opts{padding:0 16px 14px;}
   .line__foot{padding:0 16px 14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;}
   .emb{border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-top:10px;background:var(--ink);}
+  .parts-row{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:10px;align-items:end;margin-bottom:10px;}
+  @media (max-width:560px){ .parts-row{grid-template-columns:1fr 1fr;} }
 
   .flag{
     font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;
@@ -777,13 +779,16 @@ const STYLES = [
     rib:"", ribYield:0, draw:0, elastic:0,
     sew:0, cut:0, trims:0,
     custom:true, clientPrice:3000,
+    /* a part is per unit unless `once` — then it is charged once for the
+       line, like a setup fee, however many are made */
     parts:[
-      { label:"Sewing",     amount:300 },
-      { label:"Embroidery", amount:350 },
-      { label:"Leather",    amount:500 },
-      { label:"Lining",     amount:100 }
+      { label:"Sewing",            amount:300, qty:1 },
+      { label:"Embroidery",        amount:350, qty:1 },
+      { label:"Leather",           amount:600, qty:1 },
+      { label:"Lining",            amount:100, qty:1 },
+      { label:"Digitizing (logo)", amount:45,  qty:8, once:true }
     ],
-    note:"A custom one-off, costed from its quoted parts \u2014 sewing $300, embroidery $350, leather $500, lining $100: $1,250 a jacket \u2014 with the client price, $3,000, set on the line as its selling price. The job's FSF markup is applied to the parts as to any garment; set the line's markup to 0 if the quote already carries FSF's cut. Pattern is on and grading off, since a one-off has one size. No wash, grinding, packaging or damage allowance" }
+    note:"A custom one-off, costed from its quoted parts \u2014 sewing $300, embroidery $350, leather $600, lining $100: $1,350 a jacket \u2014 plus digitizing the 8 logos at $45 each, $360 charged once for the line rather than per jacket. The client price, $3,000, is set on the line as its selling price. The job's FSF markup is applied to the per-unit parts as to any garment; set the line's markup to 0 if the quote already carries FSF's cut. Pattern is on and grading off, since a one-off has one size. No wash, grinding, packaging or damage allowance" }
 ];
 
 /* When a style's quoted default changes, a saved line still carrying the old
@@ -874,7 +879,7 @@ function freshState(){
     washByLb: DEFAULT_WASH_BY_LB,
     washes:  DEFAULT_WASHES.map(w => ({...w})),
     g:       {...DEFAULTS},
-    v:       14,         /* bump to re-apply the rate defaults above */
+    v:       15,         /* bump to re-apply the rate defaults above */
     lines:   [],
     inv:     freshInvoice()
   };
@@ -1032,9 +1037,12 @@ function cost(L){
   if(L.custom){
     /* A custom one-off: its quoted parts, added up. */
     const parts = L.parts || [];
+    const pq = p => Math.max(0, p.qty === undefined ? 1 : num(p.qty));
     r.custom = true;
     r.rows.push({ group:"Custom build — quoted parts" });
-    parts.forEach(p => add(p.label || "Part", num(p.amount)));
+    parts.filter(p => !p.once).forEach(p => add((p.label || "Part") + (pq(p) !== 1 ? " × " + pq(p) : ""), num(p.amount) * pq(p)));
+    /* charged once for the line, not per unit: carried with the one-time fees */
+    r.partsOnce = parts.filter(p => p.once).reduce((a,p) => a + num(p.amount) * pq(p), 0);
     if(!parts.length || parts.every(p => num(p.amount) === 0)){
       r.issues.push(L.style + ": no costed parts — add what the build is quoted at.");
       r.flags.push({ cls:"bad", t:"Parts needed" });
@@ -1237,7 +1245,14 @@ function oneTimeFees(){
   });
   let setup = 0;
   S.lines.forEach(L => L.emb.forEach(e => { setup += num(e.setup); }));
-  return { rows, total, setup, grand:total + setup };
+  /* a custom build's parts marked "once" — digitizing, a mould, a sample */
+  const custom = [];
+  S.lines.forEach(L => (L.custom ? L.parts || [] : []).forEach(p => {
+    const q = Math.max(0, p.qty === undefined ? 1 : num(p.qty));
+    if(p.once && num(p.amount) * q) custom.push({ style:L.style, label:p.label || "Part", qty:q, unit:num(p.amount), amount:num(p.amount) * q });
+  }));
+  const customTotal = custom.reduce((a,c) => a + c.amount, 0);
+  return { rows, total, setup, custom, customTotal, grand:total + setup + customTotal };
 }
 
 /* The order total, added up the same way everywhere it is quoted. FSF's
@@ -1403,6 +1418,14 @@ function embPanel(L){
    applies — extras bought are extras paid for. */
 /* A custom one-off: its quoted parts are the whole cost, and the client
    price set on the line is its selling price. */
+/* "$1,350.00 per unit + $360.00 once" — what the quoted parts come to */
+function partsSummary(parts){
+  const pq = p => Math.max(0, p.qty === undefined ? 1 : num(p.qty));
+  const per  = parts.filter(p => !p.once).reduce((a,p) => a + num(p.amount) * pq(p), 0);
+  const once = parts.filter(p =>  p.once).reduce((a,p) => a + num(p.amount) * pq(p), 0);
+  return money(per) + " per unit" + (once ? " + " + money(once) + " once" : "");
+}
+
 function customCard(L, i){
   const st = STYLES.find(s => s.name === L.style) || {};
   const parts = L.parts || [];
@@ -1444,16 +1467,21 @@ function customCard(L, i){
         </div>
 
         <details class="panel" style="background:var(--ink)" open>
-          <summary><span>Quoted parts — <span data-partsum>${money(parts.reduce((a,p) => a + num(p.amount), 0))}</span> per unit</span><span class="chev">›</span></summary>
+          <summary><span>Quoted parts — <span data-partsum>${partsSummary(parts)}</span></span><span class="chev">›</span></summary>
           <div class="panel__body">
+            <p class="sec-note" style="margin:0 0 12px">Each part is per unit unless ticked <b>once</b> — then it is charged once for the line, like a setup fee, however many are made.</p>
             ${parts.map((p,j) => `
-              <div class="grid cols-3" style="align-items:end;gap:10px;margin-bottom:10px">
-                <label style="grid-column:span 2"><span class="flabel">Part</span>
+              <div class="parts-row">
+                <label><span class="flabel">Part</span>
                   <input type="text" data-part="${j}" data-k="label" value="${esc(p.label || "")}" placeholder="e.g. Sewing"></label>
-                <div class="btnrow">
-                  <label style="flex:1"><span class="flabel">$ per unit</span>
-                    <input type="number" step="5" min="0" data-part="${j}" data-k="amount" value="${p.amount}"
-                           class="${num(p.amount) === 0 ? "missing" : ""}" placeholder="quoted at"></label>
+                <label><span class="flabel">How many</span>
+                  <input type="number" step="1" min="0" data-part="${j}" data-k="qty" value="${p.qty === undefined ? 1 : p.qty}"></label>
+                <label><span class="flabel">$ each</span>
+                  <input type="number" step="5" min="0" data-part="${j}" data-k="amount" value="${p.amount}"
+                         class="${num(p.amount) === 0 ? "missing" : ""}" placeholder="quoted at"></label>
+                <div class="btnrow" style="padding-bottom:1px">
+                  <label class="check" style="padding:0 4px 0 0" title="Charged once for the line, not per unit">
+                    <input type="checkbox" data-part="${j}" data-k="once" ${p.once ? "checked" : ""}><span>once</span></label>
                   <button class="btn btn--x" data-delpart="${j}" aria-label="Remove part">Remove</button>
                 </div>
               </div>`).join("")}
@@ -1728,7 +1756,7 @@ function paintLineBadges(results){
       (r.sourced ? "Landed" + (r.markupOwn ? " incl. markup" : "") : "Incl. markup") +
       " " + money(r.unitFsf) + " / unit · selling " + money(r.sell) + " · line " + money(r.lineFsf);
     const ps = el.querySelector("[data-partsum]");
-    if(ps) ps.textContent = money(r.unit);
+    if(ps){ const L = S.lines.find(x => x.id === r.id); ps.textContent = partsSummary(L && L.parts || []); }
     const fr = el.querySelector("[data-freight]");
     if(fr) fr.textContent = money(r.freightUnit || 0) + " per unit";
     const fm = el.querySelector("[data-fsfmargin]");
@@ -1812,9 +1840,10 @@ function renderSheet(results, fees){
             <tr><td class="dim">Production cost — ${qtyFmt(T.madeUnits)} units${T.madeDmg ? " (" + qtyFmt(T.madeUnits - T.madeDmg) + " to sell + " + qtyFmt(T.madeDmg) + " for damage)" : ""}</td><td class="v dim">${money(T.prod)}</td></tr>
             <tr><td class="dim">FSF markup ${results.some(r => r.markupOwn && !r.sourced) ? "— varies by line" : "@ " + num(S.g.markup) + "%"}</td><td class="v dim">${money(T.markupAmt)}</td></tr>
             <tr class="sum"><td>Garments, incl. FSF markup</td><td class="v">${money(T.fsf)}</td></tr>
-            ${fees.rows.length ? `<tr class="grp"><td colspan="2" style="padding-top:14px"><span class="flabel" style="margin:0">One-time fees — once per style, not per garment</span></td></tr>` : ""}
+            ${fees.rows.length || (fees.custom || []).length ? `<tr class="grp"><td colspan="2" style="padding-top:14px"><span class="flabel" style="margin:0">One-time fees — once per style, not per garment</span></td></tr>` : ""}
             ${feeRows}
             ${fees.setup ? `<tr><td class="dim">Embellishment setup (screens, digitizing)</td><td class="v dim">${money(fees.setup)}</td></tr>` : ""}
+            ${(fees.custom || []).map(c => `<tr><td class="dim">${esc(c.label)}${c.qty !== 1 ? " × " + qtyFmt(c.qty) + " @ " + money(c.unit) : ""} — ${esc(c.style)}</td><td class="v dim">${money(c.amount)}</td></tr>`).join("")}
             ${fees.grand ? `<tr class="sum"><td>Total one-time fees</td><td class="v">${money(fees.grand)}</td></tr>` : ""}` : "";
 
   $("#rollup").innerHTML = `
@@ -1886,6 +1915,7 @@ function csv(results, fees){
   out.push(["Style","Pattern","Grading","Subtotal"]);
   fees.rows.forEach(f => out.push([f.style, f.pattern.toFixed(2), f.grading.toFixed(2), f.sub.toFixed(2)]));
   if(fees.setup) out.push(["Embellishment setup","","", fees.setup.toFixed(2)]);
+  (fees.custom || []).forEach(c => out.push([c.label + " — " + c.style + (c.qty !== 1 ? " x" + c.qty : ""),"","", c.amount.toFixed(2)]));
   out.push(["TOTAL ONE-TIME FEES","","", fees.grand.toFixed(2)]);
   out.push([]);
   const T = rollup(results, fees);
@@ -2021,6 +2051,7 @@ function invoiceModel(){
       if(f.grading) feeItems.push({ desc:"Pattern digitized & graded — " + f.style, qty:1, unit:f.grading, amount:f.grading });
     });
     if(fees.setup) feeItems.push({ desc:"Embellishment setup — screens & digitizing", qty:1, unit:fees.setup, amount:fees.setup });
+    (fees.custom || []).forEach(c => feeItems.push({ desc:c.label + " — " + c.style, qty:c.qty, unit:c.unit, amount:c.amount }));
   }
 
   const goods    = items.reduce((a,i) => a + i.amount, 0);
@@ -2221,7 +2252,7 @@ function retailModel(){
   const items = results.map(r => {
     const L = S.lines.find(x => x.id === r.id) || {};
     const share   = styleUnits[r.style] ? r.qty / styleUnits[r.style] : 1;
-    const oneTime = (styleFee[r.style] || 0) * share + num(r.embSetup);
+    const oneTime = (styleFee[r.style] || 0) * share + num(r.embSetup) + num(r.partsOnce);
 
     /* the ancillary charge is on what FSF makes; a finished good they supply
        has its freight in already */
@@ -2469,7 +2500,20 @@ function load(){
         if(num(L.grind) === 0){ L.grind = S.g.grinding; L.grindOn = true; }
       });
     }
-    S.v = 14;
+    if(num(p.v) < 15 && Array.isArray(p.lines)){
+      /* the varsity jacket was requoted: leather $600, and the logos'
+         digitizing added as a one-time charge. A line still at the first
+         quote takes the new one; an edited list is left alone. */
+      const first = [["Sewing",300],["Embroidery",350],["Leather",500],["Lining",100]];
+      p.lines.forEach(L => {
+        const ps = Array.isArray(L.parts) ? L.parts : [];
+        if(L.style === "Custom Varsity Jacket" && ps.length === 4 &&
+           ps.every((q,i) => String(q.label ?? "") === first[i][0] && num(q.amount) === first[i][1] && !q.once && (q.qty === undefined || num(q.qty) === 1))){
+          L.parts = STYLES.find(st => st.name === L.style).parts.map(q => ({ ...q }));
+        }
+      });
+    }
+    S.v = 15;
     if(p.inv){
       S.inv = Object.assign(freshInvoice(), p.inv);
       const was = num(p.inv.v);
@@ -2497,7 +2541,9 @@ function load(){
            edit. */
         if(num(merged.yield) === 0 && styleYield > 0) merged.yield = styleYield;
         merged.emb = Array.isArray(L.emb) ? L.emb.map(e => Object.assign(makeEmb(), e)) : [];
-        merged.parts = Array.isArray(L.parts) ? L.parts.map(p => ({ label:String(p.label ?? ""), amount:num(p.amount) })) : base.parts;
+        merged.parts = Array.isArray(L.parts)
+          ? L.parts.map(p => ({ label:String(p.label ?? ""), amount:num(p.amount), qty:p.qty === undefined ? 1 : num(p.qty), once:!!p.once }))
+          : base.parts;
         merged.id = "L" + (uid++);
         return merged;
       });
@@ -2812,6 +2858,8 @@ $("#lines").addEventListener("input", e => {
     const p = (L.parts || [])[+t.dataset.part];
     if(!p) return;
     if(t.dataset.k === "label") p.label = t.value;
+    else if(t.dataset.k === "qty") p.qty = num(t.value);
+    else if(t.dataset.k === "once") p.once = t.checked;
     else { p.amount = num(t.value); t.classList.toggle("missing", num(t.value) === 0); }
     refresh();
     return;
@@ -2923,7 +2971,7 @@ $("#lines").addEventListener("click", e => {
 
   if(e.target.closest("[data-addpart]")){
     L.parts = L.parts || [];
-    L.parts.push({ label:"", amount:0 });
+    L.parts.push({ label:"", amount:0, qty:1, once:false });
     renderLines(); refresh();
     const inp = document.querySelector(`[data-line="${L.id}"] [data-part="${L.parts.length - 1}"][data-k="label"]`);
     if(inp) inp.focus();

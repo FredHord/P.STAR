@@ -128,14 +128,21 @@ the same way a fabric with no price is.
   overseas)", is renamed on load.
 - The **Custom Varsity Jacket** is a custom one-off, costed from its quoted
   parts rather than yields and labor rates: sewing $300, embroidery $350,
-  leather $500 and lining $100, so $1,250 a jacket. Its card lists the parts
-  — rename or reprice any, add one ("+ Add a part") or remove one — and a
-  **Client price** box, $3,000 by default, that sets the line's selling
-  price: the cost sheet, the customer invoice and the retail report use it in
-  place of the job's 2.5× multiple (blank it and the multiple is back). The
-  job's FSF markup is applied to the parts as to any garment, so at 20% the
-  jacket is $1,500 payable to FSF; set the line's markup to 0 if the quote
-  already carries FSF's cut. Pattern is on and grading off, since a one-off
+  leather $600 and lining $100, so $1,350 a jacket, plus digitizing the 8
+  logos at $45 each — $360 charged **once** for the line, like a setup fee,
+  however many jackets are made. Its card lists the parts, each with a
+  count, a price each and an "once" tick — rename or reprice any, add one
+  ("+ Add a part") or remove one — and a **Client price** box, $3,000 by
+  default, that sets the line's selling price: the cost sheet, the customer
+  invoice and the retail report use it in place of the job's 2.5× multiple
+  (blank it and the multiple is back). The once-only parts sit with the
+  one-time fees on the rollup, the FSF invoice (as their own line, with the
+  count) and the retail report's landed cost. The job's FSF markup is applied
+  to the per-unit parts as to any garment, so at 20% the jacket is $1,620
+  plus the $360 digitizing and the $200 pattern, $2,180 payable to FSF; set
+  the line's markup to 0 if the quote already carries FSF's cut. A sheet
+  saved at the first quote ($500 leather, no digitizing) is requoted on
+  load; an edited parts list is left alone. Pattern is on and grading off, since a one-off
   has one size; quantity defaults to 1, with no wash, grinding, packaging or
   damage allowance, and embellishments available on top. The FSF invoice
   bills it at the marked-up parts and names them, the customer invoice at the
