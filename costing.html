@@ -549,6 +549,15 @@
         <label><span class="flabel">Deposit on order (%) — balance before completion</span>
           <input type="number" step="5" min="0" max="100" id="invDeposit"></label>
       </div>
+      <div class="grid cols-2" style="margin-top:12px">
+        <label><span class="flabel">Stage</span>
+          <select id="invStage">
+            <option value="deposit">Deposit invoice — the full order, deposit due now</option>
+            <option value="balance">Balance invoice — deposit received, balance due now</option>
+          </select></label>
+        <label><span class="flabel">Deposit received on — shown on a balance invoice</span>
+          <input type="date" id="invDepositDate"></label>
+      </div>
 
       <p class="subhead">Parties</p>
       <div class="grid cols-2">
@@ -847,6 +856,8 @@ function freshInvoice(){
     issued:todayISO(),
     terms:0,                  /* due on issue — no net terms */
     deposit:50,               /* half on order, half before completion */
+    stage:"deposit",          /* "deposit" bills the order with the deposit due; "balance" bills what is left once it is paid */
+    depositDate:"",           /* when the deposit came in, named on the balance invoice */
     pay:"bank",               /* "bank" | "card" — the card fee applies only to card */
     photos:true,              /* show line photos on the document */
     ccFee:3,
@@ -1263,7 +1274,8 @@ function rollup(results, fees){
 
 const INV_FIELDS = {
   invMode:"mode", invNumber:"number", invIssued:"issued", invTerms:"terms",
-  invDeposit:"deposit", invFromName:"fromName", invFromDetails:"fromDetails",
+  invDeposit:"deposit", invStage:"stage", invDepositDate:"depositDate",
+  invFromName:"fromName", invFromDetails:"fromDetails",
   invToName:"toName", invToDetails:"toDetails",
   invPay:"pay", invCcFee:"ccFee", invNotes:"notes"
 };
@@ -2023,7 +2035,10 @@ function invoiceModel(){
 
   const total    = subtotal + ccFee;
   const depPct   = Math.min(100, Math.max(0, num(I.deposit)));
-  const deposit  = total * depPct / 100;
+  /* the deposit is a sum of money, so it is rounded to the cent and the
+     balance is what is left of the total, not a second rounding */
+  const deposit  = Math.round(total * depPct) / 100;
+  const balanceStage = I.stage === "balance" && depPct > 0;
 
   /* An invoice built today should say today unless the date was pinned. */
   const issued = I.autoDate ? todayISO() : (I.issued || todayISO());
@@ -2034,6 +2049,7 @@ function invoiceModel(){
     client, number, items, feeItems, goods, feeTotal, subtotal,
     photos: !!I.photos && items.some(i => i.photo),
     card, ccPct, ccFee, total, depPct, deposit, balance:total - deposit,
+    balanceStage, depositDate: I.depositDate || "",
     issued,
     due:addDays(issued, I.terms),
     autoDate:!!I.autoDate,
@@ -2067,11 +2083,11 @@ function renderInvoice(){
     <div class="inv-top">
       <div>
         <h2 class="inv-title">Invoice</h2>
-        <div class="inv-meta" style="text-align:left;margin-top:6px"><b>${esc(v.number)}</b></div>
+        <div class="inv-meta" style="text-align:left;margin-top:6px"><b>${esc(v.number)}</b>${v.balanceStage ? " · balance" : ""}</div>
       </div>
       <div class="inv-meta">
         Issued <b>${fmtDate(v.issued)}</b><br>
-        Due <b>${fmtDate(v.due)}</b>${v.terms ? ` · net ${v.terms}` : " · on receipt"}<br>
+        ${v.balanceStage ? "Balance due" : "Due"} <b>${fmtDate(v.due)}</b>${v.terms ? ` · net ${v.terms}` : " · on receipt"}<br>
         ${qtyFmt(v.units)} unit${v.units === 1 ? "" : "s"}<br>
         ${v.card ? "By credit card" : "By bank transfer / ACH"}
       </div>
@@ -2110,7 +2126,10 @@ function renderInvoice(){
         <tr><td class="dim">Subtotal</td><td class="r">${money(v.subtotal)}</td></tr>
         ${v.ccPct ? `<tr><td class="dim">Card processing fee (${v.ccPct}%)</td><td class="r">${money(v.ccFee)}</td></tr>` : ""}
         <tr class="tot"><td>Total</td><td class="r">${money(v.total)}</td></tr>
-        ${v.depPct ? `
+        ${v.balanceStage ? `
+          <tr><td class="dim">Deposit received (${v.depPct}%)${v.depositDate ? " · " + fmtDate(v.depositDate) : ""}</td><td class="r">− ${money(v.deposit)}</td></tr>
+          <tr class="due"><td>Balance due</td><td class="r">${money(v.balance)}</td></tr>`
+        : v.depPct ? `
           <tr><td class="dim">Deposit due on order (${v.depPct}%)</td><td class="r">${money(v.deposit)}</td></tr>
           <tr class="due"><td>Balance before production completion</td><td class="r">${money(v.balance)}</td></tr>` : ""}
       </tbody>
@@ -2127,8 +2146,8 @@ function invoiceText(){
   const v = invoiceModel();
   const pad = (l, r) => l + " ".repeat(Math.max(2, 58 - l.length)) + r;
   const out = [
-    "INVOICE  " + v.number,
-    "Issued " + fmtDate(v.issued) + "   Due " + fmtDate(v.due) + (v.terms ? "  (net " + v.terms + ")" : "  (on receipt)"),
+    "INVOICE  " + v.number + (v.balanceStage ? "  (balance)" : ""),
+    "Issued " + fmtDate(v.issued) + "   " + (v.balanceStage ? "Balance due " : "Due ") + fmtDate(v.due) + (v.terms ? "  (net " + v.terms + ")" : "  (on receipt)"),
     "",
     (v.card ? "Payment: credit card" : "Payment: bank transfer / ACH"),
     "From: " + v.fromName + (v.fromDetails ? " — " + v.fromDetails : ""),
@@ -2149,7 +2168,10 @@ function invoiceText(){
   out.push(pad("Subtotal", money(v.subtotal)));
   if(v.ccPct)  out.push(pad("Card processing fee (" + v.ccPct + "%)", money(v.ccFee)));
   out.push(pad("TOTAL", money(v.total)));
-  if(v.depPct){
+  if(v.balanceStage){
+    out.push(pad("Deposit received (" + v.depPct + "%)" + (v.depositDate ? " " + fmtDate(v.depositDate) : ""), "-" + money(v.deposit)));
+    out.push(pad("BALANCE DUE", money(v.balance)));
+  } else if(v.depPct){
     out.push(pad("Deposit on order (" + v.depPct + "%)", money(v.deposit)));
     out.push(pad("Balance before production completion", money(v.balance)));
   }

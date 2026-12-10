@@ -271,6 +271,14 @@ The invoice renders on a light paper surface in either theme, because it is
 a document and it is what gets printed. If any price is still open on the
 cost sheet, a banner says so on screen — it does not print.
 
+**Deposit and balance invoices.** The invoice details panel has a **Stage**:
+a *deposit invoice* bills the whole order and shows the deposit due on order
+and the balance before completion; a *balance invoice* shows the same order
+with the deposit received (and the date it came in, if given) taken off, and
+the balance due. The number carries "· balance" and the due line reads
+"Balance due". The deposit is rounded to the cent and the balance is what is
+left of the total, so the two always add up to it.
+
 ### Running it off a desktop, without the repo
 
 `costing.html` is one self-contained file with no build step and no server.
